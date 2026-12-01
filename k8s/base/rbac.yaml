@@ -1,0 +1,83 @@
+# One ServiceAccount per workload, without API token: the apps never call the Kubernetes API.
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: game-service, namespace: goatgambling}
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: leaderboard-service, namespace: goatgambling}
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: api-gateway, namespace: goatgambling}
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: frontend, namespace: goatgambling}
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: kafka, namespace: goatgambling}
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: postgres, namespace: goatgambling}
+automountServiceAccountToken: false
+---
+# CI/CD identity used by the Argo workflows: may only roll out the four app deployments.
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: argo-workflow, namespace: goatgambling}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: deployer
+  namespace: goatgambling
+rules:
+- apiGroups: ["apps"]
+  resources: ["deployments"]
+  resourceNames: [game-service, leaderboard-service, api-gateway, frontend]
+  verbs: ["get", "patch", "update"]
+- apiGroups: ["apps"]
+  resources: ["deployments"]
+  verbs: ["list", "watch"]
+- apiGroups: [""]
+  resources: ["pods"]
+  verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: argo-workflow-deployer
+  namespace: goatgambling
+subjects:
+- {kind: ServiceAccount, name: argo-workflow, namespace: goatgambling}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: deployer
+---
+# Read-only role for team members; bind it to your users/groups, e.g.
+#   kubectl -n goatgambling create rolebinding dev-view --role=viewer --user=<user>
+# Secrets are deliberately not readable.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: viewer
+  namespace: goatgambling
+rules:
+- apiGroups: [""]
+  resources: ["pods", "pods/log", "services", "endpoints", "configmaps", "persistentvolumeclaims", "events"]
+  verbs: ["get", "list", "watch"]
+- apiGroups: ["apps"]
+  resources: ["deployments", "statefulsets", "replicasets"]
+  verbs: ["get", "list", "watch"]
+- apiGroups: ["networking.k8s.io"]
+  resources: ["ingresses", "networkpolicies"]
+  verbs: ["get", "list", "watch"]

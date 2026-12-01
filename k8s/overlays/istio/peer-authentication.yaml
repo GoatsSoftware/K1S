@@ -1,0 +1,9 @@
+# Encrypt and authenticate all service-to-service traffic in the namespace.
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: default
+  namespace: goatgambling
+spec:
+  mtls:
+    mode: STRICT

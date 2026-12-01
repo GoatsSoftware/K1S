@@ -106,3 +106,16 @@ spec:
         matchLabels: {app: leaderboard-service}
     ports:
     - {port: 5432}
+---
+# Istio ambient: ztunnel delivers mesh traffic to pods over HBONE (mTLS, port 15008).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-istio-hbone
+  namespace: goatgambling
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - ports:
+        - port: 15008

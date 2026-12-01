@@ -1,0 +1,118 @@
+# Istio ambient mesh policies (namespace labelled istio.io/dataplane-mode=ambient).
+# Traefik / ingress-nginx stay the entry point; they are outside the mesh.
+# ztunnel enforces mTLS and these L4 identity-based authorization rules.
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: default
+  namespace: goatgambling
+spec:
+  mtls:
+    mode: STRICT
+---
+# Traefik (kube-system) is outside the mesh and reaches the frontend in plain text.
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: frontend-from-ingress
+  namespace: goatgambling
+spec:
+  selector:
+    matchLabels: {app: frontend}
+  mtls:
+    mode: STRICT
+  portLevelMtls:
+    "4321":
+      mode: PERMISSIVE
+---
+# Deny everything, then allow each caller identity (ServiceAccount) explicitly.
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: deny-all
+  namespace: goatgambling
+spec: {}
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: allow-ingress-to-frontend
+  namespace: goatgambling
+spec:
+  selector:
+    matchLabels: {app: frontend}
+  action: ALLOW
+  rules:
+    - {}
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: allow-frontend-to-gateway
+  namespace: goatgambling
+spec:
+  selector:
+    matchLabels: {app: api-gateway}
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            principals: ["cluster.local/ns/goatgambling/sa/frontend"]
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: allow-gateway-to-game
+  namespace: goatgambling
+spec:
+  selector:
+    matchLabels: {app: game-service}
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            principals: ["cluster.local/ns/goatgambling/sa/api-gateway"]
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: allow-gateway-to-leaderboard
+  namespace: goatgambling
+spec:
+  selector:
+    matchLabels: {app: leaderboard-service}
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            principals: ["cluster.local/ns/goatgambling/sa/api-gateway"]
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: allow-services-to-kafka
+  namespace: goatgambling
+spec:
+  selector:
+    matchLabels: {app: kafka}
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/goatgambling/sa/game-service
+              - cluster.local/ns/goatgambling/sa/leaderboard-service
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: allow-leaderboard-to-postgres
+  namespace: goatgambling
+spec:
+  selector:
+    matchLabels: {app: postgres}
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            principals: ["cluster.local/ns/goatgambling/sa/leaderboard-service"]

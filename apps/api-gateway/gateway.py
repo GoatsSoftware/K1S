@@ -51,12 +51,16 @@ class GatewayClient:
             return {"success": False, "error": e.details() or str(e)}
 
     def cash_out(self, player_name: str) -> dict:
-        """End the game: record the final balance on the leaderboard and restart."""
+        """End the game; the score reaches the leaderboard through Kafka.
+
+        If the game service could not publish the event, record it over gRPC instead.
+        """
         try:
-            cash = self.game_stub.CashOut(CashOutRequest())
-            self.leaderboard_stub.RecordScore(
-                RecordScoreRequest(player_name=player_name, score=cash.final_balance)
-            )
+            cash = self.game_stub.CashOut(CashOutRequest(player_name=player_name))
+            if not cash.score_published:
+                self.leaderboard_stub.RecordScore(
+                    RecordScoreRequest(player_name=player_name, score=cash.final_balance)
+                )
             return {
                 "success": True,
                 "score": cash.final_balance,
@@ -108,6 +112,8 @@ def make_handler(gateway: GatewayClient):
             self.wfile.write(body)
 
         def do_GET(self):
+            if self.path == "/healthz":
+                return self._send(200, {"success": True})
             if self.path == "/api/balance":
                 result = gateway.get_balance()
             elif self.path == "/api/leaderboard":

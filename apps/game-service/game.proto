@@ -8,11 +8,14 @@ service GameService {
   rpc CashOut(CashOutRequest) returns (CashOutResponse);
 }
 
-message CashOutRequest {}
+message CashOutRequest {
+  string player_name = 1;
+}
 
 message CashOutResponse {
   uint32 final_balance = 1;
   uint32 new_balance = 2;
+  bool score_published = 3;
 }
 
 message BetRequest {

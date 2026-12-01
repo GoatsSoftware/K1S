@@ -1,0 +1,34 @@
+# HTTPS entry point through the Istio ingress gateway.
+# `goat-tls` must exist in the istio-system namespace (scripts/k8s-secrets.sh creates it).
+apiVersion: networking.istio.io/v1
+kind: Gateway
+metadata:
+  name: goatgambling-gateway
+  namespace: goatgambling
+spec:
+  selector:
+    istio: ingressgateway
+  servers:
+  - port: {number: 80, name: http, protocol: HTTP}
+    hosts: [goat.local]
+    tls:
+      httpsRedirect: true
+  - port: {number: 443, name: https, protocol: HTTPS}
+    hosts: [goat.local]
+    tls:
+      mode: SIMPLE
+      credentialName: goat-tls
+---
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: goatgambling
+  namespace: goatgambling
+spec:
+  hosts: [goat.local]
+  gateways: [goatgambling-gateway]
+  http:
+  - route:
+    - destination:
+        host: frontend
+        port: {number: 80}

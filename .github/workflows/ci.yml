@@ -45,7 +45,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        service: [game-service, leaderboard-service, api-gateway]
+        service: [game-service, leaderboard-service, api-gateway, common]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

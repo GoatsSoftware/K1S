@@ -1,0 +1,25 @@
+# HTTPS entry point (ingress-nginx). The `goat-tls` Secret is created by scripts/k8s-secrets.sh
+# (self-signed) or by cert-manager in a real cluster.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: goatgambling
+  namespace: goatgambling
+  annotations:
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+spec:
+  ingressClassName: nginx
+  tls:
+  - hosts: [goat.local]
+    secretName: goat-tls
+  rules:
+  - host: goat.local
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: frontend
+            port: {number: 80}

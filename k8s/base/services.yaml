@@ -1,0 +1,230 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: game-service
+  namespace: goatgambling
+  labels: {app: game-service}
+spec:
+  # The game state lives in memory: keep a single replica.
+  replicas: 1
+  selector:
+    matchLabels: {app: game-service}
+  template:
+    metadata:
+      labels: {app: game-service}
+    spec:
+      serviceAccountName: game-service
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+      - name: game-service
+        image: k1s/game-service:latest
+        imagePullPolicy: IfNotPresent
+        ports:
+        - {name: grpc, containerPort: 50051}
+        env:
+        - {name: KAFKA_BOOTSTRAP_SERVERS, value: "kafka:9092"}
+        - {name: KAFKA_TOPIC, value: game.events}
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities: {drop: [ALL]}
+        readinessProbe:
+          tcpSocket: {port: 50051}
+          periodSeconds: 10
+        livenessProbe:
+          tcpSocket: {port: 50051}
+          initialDelaySeconds: 10
+          periodSeconds: 20
+        resources:
+          requests: {memory: 64Mi, cpu: 100m}
+          limits: {memory: 128Mi, cpu: 500m}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: game-service
+  namespace: goatgambling
+  labels: {app: game-service}
+spec:
+  selector: {app: game-service}
+  ports:
+  - {name: grpc, port: 50051, targetPort: 50051, appProtocol: grpc}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: leaderboard-service
+  namespace: goatgambling
+  labels: {app: leaderboard-service}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: leaderboard-service}
+  template:
+    metadata:
+      labels: {app: leaderboard-service}
+    spec:
+      serviceAccountName: leaderboard-service
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+      - name: leaderboard-service
+        image: k1s/leaderboard-service:latest
+        imagePullPolicy: IfNotPresent
+        ports:
+        - {name: grpc, containerPort: 50052}
+        env:
+        - {name: KAFKA_BOOTSTRAP_SERVERS, value: "kafka:9092"}
+        - {name: KAFKA_TOPIC, value: game.events}
+        - {name: KAFKA_GROUP_ID, value: leaderboard-service}
+        - name: POSTGRES_USER
+          valueFrom: {secretKeyRef: {name: postgres-credentials, key: POSTGRES_USER}}
+        - name: POSTGRES_PASSWORD
+          valueFrom: {secretKeyRef: {name: postgres-credentials, key: POSTGRES_PASSWORD}}
+        - name: POSTGRES_DB
+          valueFrom: {secretKeyRef: {name: postgres-credentials, key: POSTGRES_DB}}
+        # $(VAR) references must come after the variables they use.
+        - name: DATABASE_URL
+          value: "postgresql://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@postgres:5432/$(POSTGRES_DB)"
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities: {drop: [ALL]}
+        readinessProbe:
+          tcpSocket: {port: 50052}
+          periodSeconds: 10
+        livenessProbe:
+          tcpSocket: {port: 50052}
+          initialDelaySeconds: 10
+          periodSeconds: 20
+        resources:
+          requests: {memory: 64Mi, cpu: 100m}
+          limits: {memory: 128Mi, cpu: 500m}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: leaderboard-service
+  namespace: goatgambling
+  labels: {app: leaderboard-service}
+spec:
+  selector: {app: leaderboard-service}
+  ports:
+  - {name: grpc, port: 50052, targetPort: 50052, appProtocol: grpc}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api-gateway
+  namespace: goatgambling
+  labels: {app: api-gateway}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: api-gateway}
+  template:
+    metadata:
+      labels: {app: api-gateway}
+    spec:
+      serviceAccountName: api-gateway
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+      - name: api-gateway
+        image: k1s/api-gateway:latest
+        imagePullPolicy: IfNotPresent
+        ports:
+        - {name: http, containerPort: 8080}
+        env:
+        - {name: GAME_HOST, value: "game-service:50051"}
+        - {name: LEADERBOARD_HOST, value: "leaderboard-service:50052"}
+        - {name: GATEWAY_PORT, value: "8080"}
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities: {drop: [ALL]}
+        readinessProbe:
+          httpGet: {path: /healthz, port: 8080}
+          periodSeconds: 10
+        livenessProbe:
+          httpGet: {path: /healthz, port: 8080}
+          initialDelaySeconds: 10
+          periodSeconds: 20
+        resources:
+          requests: {memory: 64Mi, cpu: 100m}
+          limits: {memory: 128Mi, cpu: 500m}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: api-gateway
+  namespace: goatgambling
+  labels: {app: api-gateway}
+spec:
+  selector: {app: api-gateway}
+  ports:
+  - {name: http, port: 8080, targetPort: 8080}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+  namespace: goatgambling
+  labels: {app: frontend}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: frontend}
+  template:
+    metadata:
+      labels: {app: frontend}
+    spec:
+      serviceAccountName: frontend
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+      - name: frontend
+        image: k1s/frontend:latest
+        imagePullPolicy: IfNotPresent
+        ports:
+        - {name: http, containerPort: 4321}
+        env:
+        - {name: GATEWAY_URL, value: "http://api-gateway:8080"}
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities: {drop: [ALL]}
+        readinessProbe:
+          httpGet: {path: /, port: 4321}
+          periodSeconds: 10
+        livenessProbe:
+          httpGet: {path: /, port: 4321}
+          initialDelaySeconds: 10
+          periodSeconds: 20
+        resources:
+          requests: {memory: 64Mi, cpu: 100m}
+          limits: {memory: 256Mi, cpu: 500m}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend
+  namespace: goatgambling
+  labels: {app: frontend}
+spec:
+  selector: {app: frontend}
+  ports:
+  - {name: http, port: 80, targetPort: 4321}

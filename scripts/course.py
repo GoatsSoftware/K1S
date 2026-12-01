@@ -14,9 +14,16 @@ ROOT = Path(__file__).resolve().parents[1]
 GAME_SERVICE = ROOT / "apps" / "game-service"
 LEADERBOARD_SERVICE = ROOT / "apps" / "leaderboard-service"
 API_GATEWAY = ROOT / "apps" / "api-gateway"
+COMMON = ROOT / "apps" / "common"
 FRONTEND = ROOT / "apps" / "frontend"
 WORKFLOWS = ROOT / ".github" / "workflows"
 ARGO_WORKFLOWS = ROOT / ".argo" / "workflows"
+K8S = ROOT / "k8s"
+K8S_OVERLAYS = {
+    "base": K8S / "base",
+    "istio": K8S / "overlays" / "istio",
+    "cloud": K8S / "overlays" / "cloud",
+}
 
 ACTION_SHA = re.compile(r"^[0-9a-f]{40}$")
 IMAGE_DIGEST = re.compile(r"@sha256:[0-9a-f]{64}(?:\s|$)")
@@ -86,7 +93,7 @@ def test_python() -> None:
     """Run pytest on all services."""
     python_exe = get_venv_python()
 
-    for service_name, service_path in SERVICES.items():
+    for service_name, service_path in {**SERVICES, "common": COMMON}.items():
         tests_dir = service_path / "tests"
         if tests_dir.exists():
             print(f"\n📝 Testing {service_name}...")
@@ -241,6 +248,28 @@ def watch_workflows() -> None:
     run(["argo", "watch"])
 
 
+def k8s_validate() -> None:
+    """Render every Kustomize variant to catch broken manifests."""
+    require_command("kubectl")
+    for name, path in K8S_OVERLAYS.items():
+        print(f"✓ Rendering k8s/{path.relative_to(K8S)} ({name})...")
+        subprocess.run(["kubectl", "kustomize", str(path)], check=True, stdout=subprocess.DEVNULL)
+
+
+def k8s_deploy() -> None:
+    """Apply the manifests; choose the variant with K8S_OVERLAY=base|istio|cloud."""
+    require_command("kubectl")
+    overlay = os.environ.get("K8S_OVERLAY", "base")
+    if overlay not in K8S_OVERLAYS:
+        raise RuntimeError(
+            f"Unknown K8S_OVERLAY '{overlay}' (choose from {', '.join(K8S_OVERLAYS)})"
+        )
+    secrets = ROOT / "scripts" / "k8s-secrets.sh"
+    run(["bash", str(secrets)])
+    run(["kubectl", "apply", "-k", str(K8S_OVERLAYS[overlay])])
+    run(["kubectl", "-n", "goatgambling", "get", "pods"])
+
+
 def supply_chain_policy() -> None:
     """Validate supply chain security: pinned images and actions."""
     errors: list[str] = []
@@ -300,6 +329,12 @@ def verify() -> None:
     else:
         print("⚠️  docker/buildx not found: skipping local build (built by Argo)\n")
 
+    if shutil.which("kubectl"):
+        k8s_validate()
+        print("✓ Kubernetes manifests render\n")
+    else:
+        print("⚠️  kubectl not found: skipping Kubernetes manifest validation\n")
+
     if shutil.which("argo"):
         validate_workflows()
         print("✓ Argo Workflow validation passed\n")
@@ -352,6 +387,8 @@ def main() -> int:
             "validate-workflows",
             "deploy",
             "watch",
+            "k8s-validate",
+            "k8s-deploy",
             "supply-chain-policy",
             "verify",
         ],
@@ -369,6 +406,8 @@ def main() -> int:
         "validate-workflows": validate_workflows,
         "deploy": deploy,
         "watch": watch_workflows,
+        "k8s-validate": k8s_validate,
+        "k8s-deploy": k8s_deploy,
         "supply-chain-policy": supply_chain_policy,
         "verify": verify,
     }

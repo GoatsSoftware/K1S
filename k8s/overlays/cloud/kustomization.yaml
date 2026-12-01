@@ -1,0 +1,14 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# Cloud variant: images from your registry and 2 replicas for the stateless tiers.
+# Edit `newName`/`newTag`, and set `storageClassName` on the PVCs if your cloud needs it.
+resources:
+- ../../base
+images:
+- {name: k1s/game-service, newName: registry.example.com/goat-gambling/game-service, newTag: latest}
+- {name: k1s/leaderboard-service, newName: registry.example.com/goat-gambling/leaderboard-service, newTag: latest}
+- {name: k1s/api-gateway, newName: registry.example.com/goat-gambling/api-gateway, newTag: latest}
+- {name: k1s/frontend, newName: registry.example.com/goat-gambling/frontend, newTag: latest}
+replicas:
+- {name: api-gateway, count: 2}
+- {name: frontend, count: 2}

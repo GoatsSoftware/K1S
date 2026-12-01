@@ -36,3 +36,32 @@ class TestGameService:
         assert resp.final_balance == 42
         assert resp.new_balance == main.START_BALANCE
         assert servicer.player_balance == main.START_BALANCE
+
+
+class FakePublisher:
+    def __init__(self, ok=True):
+        self.ok = ok
+        self.sent = []
+
+    def publish(self, event_type, payload, key=""):
+        self.sent.append((event_type, payload))
+        return self.ok
+
+
+class TestCashOutEvents:
+    def test_cash_out_publishes_game_over(self):
+        from main import GameServicer
+
+        publisher = FakePublisher()
+        servicer = GameServicer(publisher=publisher)
+        resp = servicer.CashOut(game_pb2.CashOutRequest(player_name="Alice"), None)
+        assert resp.score_published is True
+        assert publisher.sent == [("game_over", {"player_name": "Alice", "score": 10})]
+
+    def test_cash_out_reports_unpublished_score(self):
+        from main import GameServicer
+
+        servicer = GameServicer(publisher=FakePublisher(ok=False))
+        resp = servicer.CashOut(game_pb2.CashOutRequest(player_name="Bob"), None)
+        assert resp.score_published is False
+        assert resp.new_balance == 10

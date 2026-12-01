@@ -1,0 +1,23 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# Service-mesh variant: sidecar injection, strict mTLS, Istio ingress gateway and
+# identity-based authorization. Requires Istio (with the Istio CNI plugin so that
+# the namespace can keep the "restricted" Pod Security level).
+resources:
+- ../../base
+- gateway.yaml
+- peer-authentication.yaml
+- authorization-policy.yaml
+patches:
+- target: {kind: Namespace, name: goatgambling}
+  patch: |-
+    - op: add
+      path: /metadata/labels/istio-injection
+      value: enabled
+- target: {kind: Ingress, name: goatgambling}
+  patch: |-
+    $patch: delete
+    apiVersion: networking.k8s.io/v1
+    kind: Ingress
+    metadata:
+      name: goatgambling

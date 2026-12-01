@@ -1,11 +1,20 @@
 """Game service implementation."""
 
 import random
+import sys
 from concurrent import futures
+from pathlib import Path
 
 import game_pb2
 import game_pb2_grpc
 import grpc
+
+# Shared code lives in apps/common (monorepo) or next to main.py (Docker image).
+_common = Path(__file__).resolve().parent.parent / "common"
+if _common.is_dir():
+    sys.path.append(str(_common))
+
+import events  # noqa: E402
 
 START_BALANCE = 10  # blades of grass
 
@@ -13,8 +22,9 @@ START_BALANCE = 10  # blades of grass
 class GameServicer(game_pb2_grpc.GameServiceServicer):
     """Game service implementation."""
 
-    def __init__(self):
+    def __init__(self, publisher=None):
         self.player_balance = START_BALANCE
+        self.publisher = publisher if publisher is not None else events.EventPublisher()
 
     def PlaceBet(self, request, context):
         """Process a bet from the player."""
@@ -55,11 +65,18 @@ class GameServicer(game_pb2_grpc.GameServiceServicer):
         return game_pb2.GetBalanceResponse(balance=self.player_balance)
 
     def CashOut(self, request, context):
-        """End the game: return the final balance and start a fresh game."""
+        """End the game: publish the final score to Kafka and start a fresh game."""
         final_balance = self.player_balance
         self.player_balance = START_BALANCE
+        published = self.publisher.publish(
+            events.GAME_OVER,
+            {"player_name": request.player_name or "Anonymous", "score": final_balance},
+            key=request.player_name,
+        )
         return game_pb2.CashOutResponse(
-            final_balance=final_balance, new_balance=self.player_balance
+            final_balance=final_balance,
+            new_balance=self.player_balance,
+            score_published=published,
         )
 
 

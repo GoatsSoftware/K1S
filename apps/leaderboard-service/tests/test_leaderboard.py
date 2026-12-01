@@ -40,3 +40,36 @@ class TestLeaderboardService:
         resp = leaderboard_pb2.GetTopScoresResponse(scores=[entry1, entry2])
         assert len(resp.scores) == 2
         assert resp.scores[0].player_name == "Alice"
+
+
+class TestScoreStore:
+    def test_top_is_sorted_and_capped(self):
+        from store import ScoreStore
+
+        store = ScoreStore()
+        for i in range(15):
+            store.record(f"p{i}", i)
+        top = store.top()
+        assert [s["score"] for s in top] == list(range(14, 4, -1))
+        assert len(store.top(3)) == 3
+
+    def test_record_is_idempotent_per_event(self):
+        from store import ScoreStore
+
+        store = ScoreStore()
+        assert store.record("Alice", 5, event_id="e1") is True
+        assert store.record("Alice", 5, event_id="e1") is False
+        assert len(store.top()) == 1
+
+
+class TestKafkaHandler:
+    def test_game_over_event_is_recorded_once(self):
+        from main import LeaderboardServicer
+        from store import ScoreStore
+
+        servicer = LeaderboardServicer(store=ScoreStore())
+        payload = {"player_name": "Alice", "score": 42}
+        servicer.on_game_over("evt-1", payload)
+        servicer.on_game_over("evt-1", payload)
+        resp = servicer.GetTopScores(leaderboard_pb2.GetTopScoresRequest(limit=10), None)
+        assert [(e.player_name, e.score) for e in resp.scores] == [("Alice", 42)]
